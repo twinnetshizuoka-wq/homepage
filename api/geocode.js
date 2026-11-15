@@ -211,7 +211,7 @@ function inSameCity(feature, city) {
   const address = normalizeQuery(feature?.Property?.Address || "");
   const hint = normalizeQuery(city);
   if (!hint) return true;
-  if (!address) return false;
+  if (!address) return true;
   return address.includes(hint);
 }
 
