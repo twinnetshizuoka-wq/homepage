@@ -62,7 +62,7 @@ function coordsFromLatLng(lat, lng, formatted, name) {
 
 function googlePlaceCandidates(places) {
   return (Array.isArray(places) ? places : []).map((place) => ({
-    Name: place?.displayName?.text || "",
+    Name: place?.displayName?.text || place?.displayName || "",
     Property: { Address: place?.formattedAddress || place?.shortFormattedAddress || "" },
     Geometry: {
       Coordinates: `${place?.location?.longitude},${place?.location?.latitude}`,
@@ -83,7 +83,7 @@ function isPreciseGoogle(result) {
   return locationType === "ROOFTOP" || locationType === "RANGE_INTERPOLATED";
 }
 
-async function searchGooglePlaces(apiKey, query) {
+async function searchGooglePlaces(apiKey, query, trace) {
   const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
     method: "POST",
     headers: {
@@ -99,6 +99,11 @@ async function searchGooglePlaces(apiKey, query) {
     }),
   });
   const data = await response.json().catch(() => ({}));
+  if (trace) {
+    trace.placesStatus = response.status;
+    trace.placesError = data?.error?.status || data?.error?.message || "";
+    trace.placesCount = Array.isArray(data?.places) ? data.places.length : 0;
+  }
   if (googleQuotaExceeded(data?.error?.status, response.status)) {
     throw new Error("google quota");
   }
@@ -106,7 +111,7 @@ async function searchGooglePlaces(apiKey, query) {
   return pickNamedPlace(googlePlaceCandidates(data?.places), query);
 }
 
-async function geocodeAddressGoogle(apiKey, query) {
+async function geocodeAddressGoogle(apiKey, query, trace) {
   const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
   url.searchParams.set("address", query);
   url.searchParams.set("key", apiKey);
@@ -115,6 +120,11 @@ async function geocodeAddressGoogle(apiKey, query) {
   url.searchParams.set("components", "country:JP");
   const response = await fetch(url);
   const data = await response.json().catch(() => ({}));
+  if (trace) {
+    trace.geocodeStatus = data.status || response.status;
+    trace.geocodeCount = Array.isArray(data.results) ? data.results.length : 0;
+    trace.geocodeError = data.error_message || "";
+  }
   if (googleQuotaExceeded(data.status, response.status)) {
     throw new Error("google quota");
   }
@@ -146,17 +156,17 @@ async function geocodeAddressGoogle(apiKey, query) {
   return found;
 }
 
-async function locateGoogle(apiKey, query, mode) {
+async function locateGoogle(apiKey, query, mode, trace) {
   const wantPlace = mode === "place" || mode === "auto";
   if (wantPlace) {
     try {
-      const place = await searchGooglePlaces(apiKey, query);
+      const place = await searchGooglePlaces(apiKey, query, trace);
       if (place) return place;
-    } catch {
-      // Places quota or error; try Geocoding next
+    } catch (error) {
+      if (trace) trace.placesError = String(error?.message || trace.placesError || "failed");
     }
   }
-  const geo = await geocodeAddressGoogle(apiKey, query);
+  const geo = await geocodeAddressGoogle(apiKey, query, trace);
   if (!geo) return null;
   if (mode === "place" && geo.precise === false) return null;
   return geo;
@@ -165,19 +175,20 @@ async function locateGoogle(apiKey, query, mode) {
 async function locate(query, mode) {
   const googleKey = process.env.GOOGLE_MAPS_API_KEY || "";
   const appId = process.env.YAHOO_CLIENT_ID || "";
+  const google = { configured: Boolean(googleKey) };
   if (googleKey) {
     try {
-      const found = await locateGoogle(googleKey, query, mode);
-      if (found) return { ...found, provider: "google" };
-    } catch {
-      // Yahoo next
+      const found = await locateGoogle(googleKey, query, mode, google);
+      if (found) return { ...found, provider: "google", google };
+    } catch (error) {
+      google.error = String(error?.message || "failed");
     }
   }
   if (appId) {
     const found = await locateYahoo(appId, query, mode);
-    if (found) return { ...found, provider: "yahoo" };
+    if (found) return { ...found, provider: "yahoo", google };
   }
-  return null;
+  return { lat: null, lng: null, formatted: "", provider: "", google };
 }
 
 function parsePlaceQuery(query) {
@@ -338,7 +349,13 @@ async function locateYahoo(appId, query, mode) {
   }
   const geo = await geocodeAddressYahoo(appId, query);
   if (!geo) return null;
-  if (mode === "place" && geo.precise === false) return null;
+  if (mode === "place") {
+    if (geo.precise === false) return null;
+    const parsed = parsePlaceQuery(query);
+    if (parsed.name && !nameMatches(`${geo.name} ${geo.formatted}`, parsed.name)) {
+      return null;
+    }
+  }
   return geo;
 }
 
