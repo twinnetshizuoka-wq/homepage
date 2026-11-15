@@ -74,6 +74,15 @@ a {
   color: var(--danger);
 }
 
+.google-quota-count {
+  font-weight: 500;
+  color: var(--forest);
+}
+
+.google-quota-count.is-empty {
+  color: var(--danger);
+}
+
 .brand {
   display: flex;
   gap: 10px;

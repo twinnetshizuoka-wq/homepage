@@ -157,6 +157,7 @@ const els = {
   closeQuota: document.getElementById("close-quota"),
   quotaStatus: document.getElementById("quota-status"),
   quotaCount: document.getElementById("quota-count"),
+  googleQuotaCount: document.getElementById("google-quota-count"),
   quotaLimitNote: document.getElementById("quota-limit-note"),
   pasteClipboard: document.getElementById("paste-clipboard"),
   bulkPinColor: document.getElementById("bulk-pin-color"),
@@ -2334,6 +2335,24 @@ function showQuotaDialog() {
   els.quotaDialog.showModal();
 }
 
+function renderGoogleQuota(data) {
+  if (!els.googleQuotaCount) return;
+  const google = data?.googleQuota || data?.google;
+  if (google && google.configured === false) {
+    els.googleQuotaCount.hidden = true;
+    return;
+  }
+  els.googleQuotaCount.hidden = false;
+  const places = Number(google?.places) || 0;
+  const placesLimit = Number(google?.placesLimit) || 161;
+  const geocode = Number(google?.geocode) || 0;
+  const geocodeLimit = Number(google?.geocodeLimit) || 322;
+  els.googleQuotaCount.textContent = `Google 本日 物件名 ${places}/${placesLimit} 住所 ${geocode}/${geocodeLimit}`;
+  const empty =
+    places >= placesLimit && geocode >= geocodeLimit;
+  els.googleQuotaCount.classList.toggle("is-empty", empty);
+}
+
 function renderQuota(data) {
   if (!els.quotaCount) return data;
   const count = Number(data?.count) || 0;
@@ -2342,6 +2361,7 @@ function renderQuota(data) {
   els.quotaCount.textContent = `本日のピン上限 ${count}/${limit}本`;
   if (els.quotaLimitNote) els.quotaLimitNote.hidden = !blocked;
   els.quotaStatus?.classList.toggle("is-blocked", blocked);
+  renderGoogleQuota(data);
   return { ...data, count, limit, blocked };
 }
 
@@ -2360,8 +2380,16 @@ async function refreshQuotaDisplay() {
 }
 
 function applyQuotaPayload(data) {
-  if (!data || (data.count == null && !data.quota)) return;
-  renderQuota(data.quota || data);
+  if (!data) return;
+  const pin = data.quota || (data.count != null ? data : null);
+  if (pin) {
+    renderQuota({
+      ...pin,
+      google: data.googleQuota || data.google || pin.google,
+    });
+    return;
+  }
+  if (data.googleQuota || data.google) renderQuota(data);
 }
 
 async function isQuotaBlocked() {

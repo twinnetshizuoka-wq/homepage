@@ -1,4 +1,4 @@
-import { consumeQuota } from "./_quota.js";
+import { consumeGoogleQuota, consumeQuota, googleQuotaStatus } from "./_quota.js";
 
 const YAHOO_HEADERS = {
   Accept: "application/json",
@@ -157,19 +157,38 @@ async function geocodeAddressGoogle(apiKey, query, trace) {
 }
 
 async function locateGoogle(apiKey, query, mode, trace) {
+  let usage = null;
+  try {
+    usage = await googleQuotaStatus();
+  } catch {
+    usage = null;
+  }
   const wantPlace = mode === "place" || mode === "auto";
-  if (wantPlace) {
+  if (wantPlace && (!usage || usage.placesRemaining > 0)) {
     try {
       const place = await searchGooglePlaces(apiKey, query, trace);
+      try {
+        await consumeGoogleQuota("places");
+      } catch {
+        // keep searching even if the counter fails
+      }
       if (place) return place;
     } catch (error) {
       if (trace) trace.placesError = String(error?.message || trace.placesError || "failed");
     }
   }
-  const geo = await geocodeAddressGoogle(apiKey, query, trace);
-  if (!geo) return null;
-  if (mode === "place" && geo.precise === false) return null;
-  return geo;
+  if (!usage || usage.geocodeRemaining > 0) {
+    const geo = await geocodeAddressGoogle(apiKey, query, trace);
+    try {
+      await consumeGoogleQuota("geocode");
+    } catch {
+      // keep searching even if the counter fails
+    }
+    if (!geo) return null;
+    if (mode === "place" && geo.precise === false) return null;
+    return geo;
+  }
+  return null;
 }
 
 async function locate(query, mode) {
@@ -414,9 +433,16 @@ export default async function handler(req, res) {
 
   try {
     const found = await locate(query, mode);
+    let googleQuota = null;
+    try {
+      googleQuota = await googleQuotaStatus();
+    } catch {
+      googleQuota = null;
+    }
     res.status(200).json({
       ...(found || { lat: null, lng: null, formatted: "", provider: "" }),
       quota,
+      googleQuota,
     });
   } catch {
     res.status(502).json({ error: "geocode failed", quota });
