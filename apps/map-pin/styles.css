@@ -333,7 +333,7 @@ textarea {
 
 .sheet {
   width: 100%;
-  min-width: 1040px;
+  min-width: 1180px;
   border-collapse: collapse;
 }
 
@@ -525,6 +525,45 @@ textarea {
 
 .col-coord {
   width: 118px;
+}
+
+.sheet .col-note {
+  position: relative;
+  width: var(--note-col-width, 280px);
+  min-width: var(--note-col-width, 280px);
+  max-width: var(--note-col-width, 280px);
+}
+
+.col-resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  z-index: 2;
+  width: 10px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.col-resize:hover,
+.col-resize:focus-visible,
+body.is-col-resizing .col-resize {
+  background: linear-gradient(
+    to right,
+    transparent 4px,
+    var(--leaf) 4px,
+    var(--leaf) 6px,
+    transparent 6px
+  );
+}
+
+body.is-col-resizing,
+body.is-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 .sheet .col-coord input {

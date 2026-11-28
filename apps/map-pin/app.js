@@ -8,6 +8,10 @@ const DEFAULT_OAUTH_CLIENT_ID =
 const MYMAP_URL_KEY = "mymap-pin-app:mymap-url";
 const ACCOUNT_KEY = "mymap-pin-app:google-account";
 const PROGRESS_KEY = "mymap-pin-app:progress-options";
+const NOTE_COL_WIDTH_KEY = "mymap-pin-app:note-col-width";
+const NOTE_COL_WIDTH_DEFAULT = 280;
+const NOTE_COL_WIDTH_MIN = 120;
+const NOTE_COL_WIDTH_MAX = 720;
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email";
 const DRIVE_DATA_NAME = "mymap-pin-app-data.json";
 const DRIVE_DATA_ID_KEY = "mymap-pin-app:drive-data-id";
@@ -1456,7 +1460,7 @@ function renderSheet() {
       <td class="col-progress">
         <select data-field="progress" aria-label="進捗">${progressOptionsHtml(row.progress)}</select>
       </td>
-      <td><textarea data-field="note" rows="2">${escapeHtml(row.note)}</textarea></td>
+      <td class="col-note"><textarea data-field="note" rows="2">${escapeHtml(row.note)}</textarea></td>
       <td class="col-coord"><input data-field="latitude" inputmode="decimal" value="${escapeAttr(formatCoord(row.lat))}" placeholder="35.179" aria-label="latitude" /></td>
       <td class="col-coord"><input data-field="longitude" inputmode="decimal" value="${escapeAttr(formatCoord(row.lng))}" placeholder="138.661" aria-label="longitude" /></td>
       <td class="col-action">
@@ -2889,7 +2893,57 @@ function ensureDriveSession(options = {}) {
   });
 }
 
+function clampNoteColWidth(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return NOTE_COL_WIDTH_DEFAULT;
+  return Math.min(NOTE_COL_WIDTH_MAX, Math.max(NOTE_COL_WIDTH_MIN, Math.round(n)));
+}
+
+function getNoteColWidth() {
+  return clampNoteColWidth(localStorage.getItem(NOTE_COL_WIDTH_KEY) || NOTE_COL_WIDTH_DEFAULT);
+}
+
+function applyNoteColWidth(width = getNoteColWidth()) {
+  const sheet = document.querySelector(".sheet");
+  if (!sheet) return;
+  sheet.style.setProperty("--note-col-width", `${clampNoteColWidth(width)}px`);
+}
+
+function saveNoteColWidth(width) {
+  const px = clampNoteColWidth(width);
+  localStorage.setItem(NOTE_COL_WIDTH_KEY, String(px));
+  applyNoteColWidth(px);
+}
+
+function bindNoteColResize() {
+  const handle = document.querySelector("[data-resize=note]");
+  if (!handle) return;
+  applyNoteColWidth();
+  handle.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = getNoteColWidth();
+    handle.setPointerCapture(event.pointerId);
+    document.body.classList.add("is-col-resizing");
+    const onMove = (moveEvent) => {
+      applyNoteColWidth(startWidth + (moveEvent.clientX - startX));
+    };
+    const onUp = (upEvent) => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onUp);
+      document.body.classList.remove("is-col-resizing");
+      saveNoteColWidth(startWidth + (upEvent.clientX - startX));
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onUp);
+  });
+}
+
 function bindEvents() {
+  bindNoteColResize();
   document.addEventListener("click", (event) => {
     if (!event.target.closest(".pin-color-swatch, #pin-color-menu, #bulk-pin-color")) closePinColorMenu();
     if (!event.target.closest(".sheet-filter-btn, #sheet-filter-menu")) closeSheetFilterMenu();
